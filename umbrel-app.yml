@@ -1,0 +1,82 @@
+manifestVersion: 1
+id: willitmod-zec
+category: bitcoin
+name: AxeZEC
+version: "0.1.0"
+tagline: ZEC node + solo mining scaffold
+description: >-
+  DEV RELEASE
+
+  AxeZEC is a first-party Umbrel app scaffold for Zcash solo mining.
+
+  This package currently includes:
+    - a Zcash full node service (`zcashd`)
+    - a minimal local Axe-style status API/UI for Umbrel widgets
+    - a pool integration surface and persistent state layout
+
+  This package does not yet include a production Equihash stratum engine.
+  The current pool service is a scaffold that keeps app state and wiring in place
+  while the real solver/stratum layer is implemented.
+
+  Current status:
+    - Node sync/status wiring: ready
+    - Umbrel packaging: ready
+    - Equihash solo pool engine: pending
+
+  Planned miner connection:
+    - URL: `stratum+tcp://<your-host-ip>:3052`
+    - Username: worker name or wallet.worker
+    - Password: anything
+
+  Notes:
+    - Zcash full-node sync can take a long time and needs significant storage.
+    - `zcashd` has an EOS cadence; keep the pinned node image updated.
+    - Replace the scaffold pool service before attempting real mining.
+developer: WillItMod
+website: https://github.com/SoggyHammyDev/curtis-zec
+repo: https://github.com/SoggyHammyDev/curtis-zec
+support: https://discord.gg/vC2UrFAbUF
+dependencies: []
+port: 21222
+icon: https://raw.githubusercontent.com/SoggyHammyDev/curtis-zec/main/icon.png
+gallery:
+  - https://raw.githubusercontent.com/SoggyHammyDev/curtis-zec/main/icon.png
+  - https://raw.githubusercontent.com/SoggyHammyDev/curtis-zec/main/images/1.png
+  - https://raw.githubusercontent.com/SoggyHammyDev/curtis-zec/main/images/2.png
+  - https://raw.githubusercontent.com/SoggyHammyDev/curtis-zec/main/images/3.png
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+widgets:
+  - id: "sync"
+    type: "text-with-progress"
+    refresh: "10s"
+    endpoint: "axezec-app:3000/api/widget/sync"
+    link: ""
+    example:
+      type: "text-with-progress"
+      link: ""
+      title: "ZEC sync"
+      text: "83%"
+      progressLabel: "In progress"
+      progress: 0.83
+  - id: "pool"
+    type: "three-stats"
+    refresh: "30s"
+    endpoint: "axezec-app:3000/api/widget/pool"
+    link: ""
+    example:
+      type: "three-stats"
+      link: ""
+      items:
+        - title: "Hashrate"
+          text: "stub"
+          subtext: "pool"
+        - title: "Workers"
+          text: "0"
+        - title: "Best Share"
+          text: "n/a"
+backupIgnore:
+  - data/node/blocks
+  - data/node/chainstate
+submitter: WillItMod

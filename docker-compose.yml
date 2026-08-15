@@ -1,0 +1,181 @@
+version: '3.7'
+services:
+  app_proxy:
+    environment:
+      APP_HOST: axezec-app
+      APP_PORT: 3000
+      JWT_SECRET: ${JWT_SECRET}
+    networks:
+      - umbrel_main_network
+    container_name: willitmod-zec_app_proxy_1
+
+  init:
+    image: alpine:3.22.1
+    restart: 'no'
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+      - ${APP_DATA_DIR}:/appdata
+      - ./templates:/templates:ro
+    environment:
+      APPS_SUBNET: ${NETWORK_IP}/16
+      RPC_USER: zec
+      RPC_PASSWORD: ${APP_PASSWORD}
+      ZEC_P2P_PORT: '8233'
+      ZEC_RPC_PORT: '8232'
+      PAYOUT_ADDRESS: CHANGEME_ZEC_PAYOUT_ADDRESS
+    command:
+      - /bin/sh
+      - '-ec'
+      - >-
+        set -eu
+
+        apk add --no-cache gettext >/dev/null
+
+        if [ -n "$${JWT_SECRET:-}" ]; then
+          envfile="/appdata/.env"
+          tmp="/appdata/.env.tmp"
+          if [ -f "$$envfile" ]; then
+            grep -v '^JWT_SECRET=' "$$envfile" > "$$tmp" || true
+          else
+            : > "$$tmp"
+          fi
+          printf "JWT_SECRET=%s\n" "$$JWT_SECRET" >> "$$tmp"
+          chmod 600 "$$tmp" || true
+          chown 1000:1000 "$$tmp" || true
+          mv "$$tmp" "$$envfile"
+        fi
+
+        mkdir -p /data/node /data/pool/config /data/ui/state
+
+        touch /appdata/settings.yml
+        chown 1000:1000 /appdata/settings.yml || true
+
+        if [ ! -f /data/node/zcash.conf ]; then
+          envsubst < /templates/zcash.conf.template > /data/node/zcash.conf
+        fi
+
+        if [ ! -f /data/ui/state/axezec_pool_state.json ]; then
+          cat > /data/ui/state/axezec_pool_state.json <<'EOF'
+        {
+          "status": "bootstrapping",
+          "hashrate": "stub",
+          "workers": "0",
+          "best_share": "n/a",
+          "note": "Equihash pool service scaffold only"
+        }
+        EOF
+        fi
+
+        chown -R 1000:1000 /data/node /data/pool /data/ui || true
+    container_name: willitmod-zec_init_1
+
+  zcashd:
+    image: electriccoinco/zcashd:latest
+    user: '1000:1000'
+    restart: unless-stopped
+    stop_grace_period: 15m30s
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    ports:
+      - 8233:8233/tcp
+    volumes:
+      - ${APP_DATA_DIR}/data/node:/data
+      - ./templates/zcashd-entrypoint.sh:/zcashd-entrypoint.sh:ro
+    entrypoint:
+      - /bin/sh
+      - /zcashd-entrypoint.sh
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - zcash-cli -datadir=/data getblockchaininfo >/dev/null 2>&1
+      interval: 30s
+      timeout: 10s
+      retries: 20
+      start_period: 3m
+    container_name: willitmod-zec_zcashd_1
+
+  pool:
+    image: python:3.12-alpine
+    user: '1000:1000'
+    restart: unless-stopped
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      zcashd:
+        condition: service_started
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+      - ./pool:/opt/axezec/pool:ro
+    environment:
+      ZEC_RPC_HOST: zcashd
+      ZEC_RPC_PORT: '8232'
+      ZEC_RPC_USER: zec
+      ZEC_RPC_PASS: ${APP_PASSWORD}
+      POOL_STATE_FILE: /data/ui/state/axezec_pool_state.json
+      AXEZEC_STRATUM_PORT: '3052'
+    command:
+      - python
+      - /opt/axezec/pool/stub_pool.py
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - test -f /data/ui/state/axezec_pool_state.json
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    container_name: willitmod-zec_pool_1
+
+  app:
+    image: python:3.12-alpine
+    user: '1000:1000'
+    restart: unless-stopped
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      zcashd:
+        condition: service_started
+      pool:
+        condition: service_started
+    networks:
+      default:
+        aliases:
+          - axezec-app
+      umbrel_main_network:
+        aliases:
+          - axezec-app
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+      - ${APP_DATA_DIR}:/appdata
+      - ./app:/opt/axezec/app:ro
+    environment:
+      APP_VERSION: 0.1.0
+      APP_CHANNEL: DEV
+      NETWORK_HOST_HINT: ${NETWORK_IP}
+      ZEC_RPC_HOST: zcashd
+      ZEC_RPC_PORT: '8232'
+      ZEC_RPC_USER: zec
+      ZEC_RPC_PASS: ${APP_PASSWORD}
+      POOL_STATE_FILE: /data/ui/state/axezec_pool_state.json
+      STRATUM_PORT: '3052'
+    command:
+      - python
+      - /opt/axezec/app/server.py
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "import sys, urllib.request;
+          r=urllib.request.urlopen('http://127.0.0.1:3000/api/about', timeout=3);
+          sys.exit(0 if r.status == 200 else 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    container_name: willitmod-zec_app_1
+
+networks:
+  umbrel_main_network:
+    external: true
+    name: umbrel_main_network
